@@ -6,6 +6,10 @@ echo === TubeLite: dua code len git + phat hanh ban moi ===
 if not exist TubeLite.apk ( echo Chua co TubeLite.apk, hay chay build.bat truoc. & pause & exit /b 1 )
 set /p BN=<build_number.txt
 set "BN=%BN: =%"
+rem Ban NewPipe dang dung (de GitHub biet, khong tu build lai trung)
+set "EXT="
+if exist extractor.txt set /p EXT=<extractor.txt
+if "%EXT%"=="" for /f "tokens=2 delims==" %%V in ('findstr /b "extractorVersion=" gradle.properties') do set "EXT=%%V"
 echo Ban build: %BN%
 
 set "NOTES="
@@ -30,7 +34,7 @@ if not exist "%UPD%\.git" ( echo Khong tai duoc repo TubeLite-update. & pause & 
 cd /d "%UPD%"
 git pull
 copy /y "%~dp0TubeLite.apk" TubeLite.apk >nul
->version.json echo {"build": %BN%, "name": "1.0.%BN%", "notes": "%NOTES%"}
+>version.json echo {"build": %BN%, "name": "1.0.%BN%", "notes": "%NOTES%", "extractor": "%EXT%"}
 git add TubeLite.apk version.json
 git commit -m "Build %BN%"
 git push

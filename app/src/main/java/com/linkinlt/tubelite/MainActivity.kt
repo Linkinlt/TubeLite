@@ -105,8 +105,11 @@ class MainActivity : Activity() {
                 .setNegativeButton("Đóng", null)
                 .show()
         }
-        // Mở app thì kiểm tra ngầm, có bản mới thì báo ở mục Giới thiệu
-        Updater.checkSilent { navUpdate.text = "Giới thiệu  •  Có bản mới" }
+        // Mở app thì kiểm tra ngầm, có bản mới thì báo ở mục Giới thiệu + hiện bảng hỏi cập nhật
+        Updater.checkSilent { info ->
+            navUpdate.text = "Giới thiệu  •  Có bản mới"
+            Updater.promptIfDue(this, info)
+        }
 
         searchInput.setOnEditorActionListener { _, actionId, ev ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE ||

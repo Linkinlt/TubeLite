@@ -48,14 +48,30 @@ object Updater {
                 info == null -> Toast.makeText(act, "Không kiểm tra được, thử lại sau", Toast.LENGTH_LONG).show()
                 info.build <= BuildConfig.VERSION_CODE ->
                     Toast.makeText(act, "Đang dùng bản mới nhất (build ${BuildConfig.VERSION_CODE})", Toast.LENGTH_LONG).show()
-                else -> AlertDialog.Builder(act)
-                    .setTitle("Có bản mới: build ${info.build}")
-                    .setMessage(info.notes.ifEmpty { "Cập nhật ngay?" })
-                    .setPositiveButton("Cập nhật") { _, _ -> download(act) }
-                    .setNegativeButton("Để sau", null)
-                    .show()
+                else -> prompt(act, info)
             }
         }
+    }
+
+    /** Hỏi người dùng cập nhật bản mới. */
+    fun prompt(act: Activity, info: Info) {
+        if (act.isFinishing) return
+        AlertDialog.Builder(act)
+            .setTitle("Có bản TubeLite mới: build ${info.build}")
+            .setMessage(info.notes.ifEmpty { "Cập nhật ngay?" })
+            .setPositiveButton("Cập nhật") { _, _ -> download(act) }
+            .setNegativeButton("Để sau", null)
+            .show()
+    }
+
+    /** Mở app thấy có bản mới thì tự hỏi (mỗi bản hỏi lại sau 12 tiếng nếu người dùng bấm "Để sau"). */
+    fun promptIfDue(act: Activity, info: Info) {
+        val p = act.getSharedPreferences("updater", Context.MODE_PRIVATE)
+        val key = "asked_${info.build}"
+        val now = System.currentTimeMillis()
+        if (now - p.getLong(key, 0L) < 12L * 60 * 60 * 1000) return
+        p.edit().putLong(key, now).apply()
+        prompt(act, info)
     }
 
     @Suppress("DEPRECATION")

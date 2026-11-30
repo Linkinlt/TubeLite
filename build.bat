@@ -27,6 +27,10 @@ echo Loi: %EXT%
 rem --- Tang so build moi lan ---
 set BN=1
 if exist build_number.txt set /p BN=<build_number.txt
+rem --- Ban tu build tren GitHub (moi khi NewPipe co ban moi) co the da len so build cao hon -> lay so lon hon
+set RB=0
+for /f %%R in ('powershell -NoProfile -Command "try{[Net.ServicePointManager]::SecurityProtocol='Tls12';(Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/Linkinlt/TubeLite-update/main/version.json').build}catch{0}"') do set RB=%%R
+if %RB% GTR %BN% set BN=%RB%
 set /a BN=BN+1
 >build_number.txt echo %BN%
 echo Build so: %BN%
