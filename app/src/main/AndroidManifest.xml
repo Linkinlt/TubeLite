@@ -40,12 +40,6 @@
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|screenLayout"
             android:screenOrientation="landscape" />
 
-        <!-- Cửa cho mkodi hỏi YouTube (Âm nhạc): xem MkodiApi.kt -->
-        <provider
-            android:name=".MkodiApi"
-            android:authorities="${applicationId}.mkodi"
-            android:exported="true" />
-
         <provider
             android:name=".ApkProvider"
             android:authorities="${applicationId}.apkfile"
