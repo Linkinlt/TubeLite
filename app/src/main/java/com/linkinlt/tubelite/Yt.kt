@@ -50,6 +50,15 @@ object Yt {
 
     fun related(info: StreamInfo): List<VItem> = convert(info.relatedItems).take(20)
 
+    /** Video mới của kênh (thẻ "Kênh" trong trình phát). */
+    fun channelVideos(channelUrl: String): List<VItem> {
+        val ci = org.schabi.newpipe.extractor.channel.ChannelInfo.getInfo(yt, channelUrl)
+        val tab = ci.tabs.firstOrNull {
+            it.contentFilters.contains(org.schabi.newpipe.extractor.channel.tabs.ChannelTabs.VIDEOS)
+        } ?: return emptyList()
+        return convert(org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo.getInfo(yt, tab).relatedItems).take(20)
+    }
+
     fun toItem(info: StreamInfo): VItem =
         VItem(info.url, info.name ?: "", info.uploaderName ?: "", thumbFor(info.url, null), info.duration)
 

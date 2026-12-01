@@ -3,7 +3,9 @@ package com.linkinlt.tubelite
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.View
@@ -40,12 +42,21 @@ class PlayerActivity : Activity() {
     private lateinit var bQuality: TextView
     private lateinit var bSpeed: TextView
     private lateinit var relTitle: TextView
+    private lateinit var chanTitle: TextView
+    private lateinit var tabs: LinearLayout
     private lateinit var relScroll: HorizontalScrollView
     private lateinit var relBox: LinearLayout
 
     private var info: StreamInfo? = null
     private var kids: Kids.Video? = null
     private var related: List<VItem> = emptyList()
+    // Thẻ "Kênh": video của kênh đang xem
+    private var chanUrl = ""
+    private var chanName = ""
+    private var chanItems: List<VItem>? = null     // null = chưa tải
+    private var chanLoading = false
+    private var panelTab = 0                        // 0 = Video liên quan, 1 = Kênh
+    private lateinit var gestures: GestureDetector
     private val back = ArrayList<String>()   // video đã xem trước đó (nút Trước)
     private var curUrl = ""
     private var token = 0
@@ -83,6 +94,8 @@ class PlayerActivity : Activity() {
         bQuality = findViewById(R.id.bQuality)
         bSpeed = findViewById(R.id.bSpeed)
         relTitle = findViewById(R.id.relTitle)
+        chanTitle = findViewById(R.id.chanTitle)
+        tabs = findViewById(R.id.tabs)
         relScroll = findViewById(R.id.relScroll)
         relBox = findViewById(R.id.related)
 
@@ -135,7 +148,43 @@ class PlayerActivity : Activity() {
         findViewById<View>(R.id.bNext).setOnClickListener { playNext(auto = false) }
         bQuality.setOnClickListener { chooseQuality() }
         bSpeed.setOnClickListener { chooseSpeed() }
-        relTitle.setOnClickListener { openRelated() }
+        relTitle.setOnClickListener { togglePanel(0) }
+        chanTitle.setOnClickListener { togglePanel(1) }
+        // Phím trái/phải trên 2 thẻ: đổi danh sách đang mở
+        relTitle.setOnFocusChangeListener { _, f -> if (f && panelOpen() && panelTab != 0) showPanel(0, focusRow = false) }
+        chanTitle.setOnFocusChangeListener { _, f -> if (f && panelOpen() && panelTab != 1) showPanel(1, focusRow = false) }
+
+        // ---- Cảm ứng ----
+        //  chạm 1 lần: hiện / ẩn thanh điều khiển
+        //  chạm 2 lần nửa trái / nửa phải: lùi / tới 10 giây
+        //  vuốt lên: mở danh sách video ; vuốt xuống: đóng danh sách / ẩn thanh điều khiển
+        gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (overlay.visibility == View.VISIBLE) hideOverlay() else showOverlay(null, touch = true)
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val w = findViewById<View>(R.id.root).width
+                seekBy(if (e.x < w / 2f) -10_000 else 10_000)
+                Toast.makeText(this@PlayerActivity, if (e.x < w / 2f) "« 10 giây" else "10 giây »", Toast.LENGTH_SHORT).show()
+                if (overlay.visibility == View.VISIBLE) scheduleHide()
+                return true
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val dy = e2.y - (e1?.y ?: e2.y)
+                val dx = e2.x - (e1?.x ?: e2.x)
+                if (kotlin.math.abs(dy) < dp(40) || kotlin.math.abs(dy) < kotlin.math.abs(dx)) return false
+                if (dy < 0) {
+                    showOverlay(null, touch = true)
+                    if (!panelOpen()) showPanel(panelTab, focusRow = false)
+                } else {
+                    if (panelOpen()) { closeRelated(); scheduleHide() } else hideOverlay()
+                }
+                return true
+            }
+        })
+        findViewById<View>(R.id.root).setOnTouchListener { _, ev -> gestures.onTouchEvent(ev) }
 
         val url = intent.getStringExtra(EXTRA_URL)
         if (url == null) { finish(); return }
@@ -154,6 +203,8 @@ class PlayerActivity : Activity() {
         loadingView.visibility = View.VISIBLE
         relBox.removeAllViews(); related = emptyList()
         relScroll.visibility = View.GONE
+        chanUrl = ""; chanName = ""; chanItems = null; chanLoading = false; panelTab = 0
+        chanTitle.visibility = View.GONE
         vTitle.text = ""; vSub.text = ""
         tPos.text = "0:00"; tDur.text = "0:00"; seek.progress = 0
         info = null; kids = null
@@ -167,6 +218,8 @@ class PlayerActivity : Activity() {
                 val resume = History.position(i.url)
                 History.add(item)
                 related = Yt.related(i)
+                chanUrl = i.uploaderUrl ?: ""
+                chanName = i.uploaderName ?: ""
                 buildRelated()
                 start(i, if (resume > 30_000 && (i.duration <= 0 || resume < i.duration * 1000 - 30_000)) resume else 0L, false)
                 showOverlay(bPlay)
@@ -371,13 +424,22 @@ class PlayerActivity : Activity() {
 
     private fun fmtSpeed(f: Float) = (if (f == f.toInt().toFloat()) f.toInt().toString() else f.toString()) + "x"
 
-    // ---------------- Video liên quan ----------------
+    // ---------------- Video liên quan / Video của kênh ----------------
     private fun buildRelated() {
-        relBox.removeAllViews()
         relTitle.visibility = if (related.isEmpty()) View.GONE else View.VISIBLE
+        chanTitle.visibility = if (chanUrl.isEmpty()) View.GONE else View.VISIBLE
+        chanTitle.text = "Kênh: $chanName  ▼"
+        updateTabTexts()
+        fillRow(if (panelTab == 1) chanItems.orEmpty() else related)
+    }
+
+    private fun currentList(): List<VItem> = if (panelTab == 1) chanItems.orEmpty() else related
+
+    private fun fillRow(list: List<VItem>) {
+        relBox.removeAllViews()
         val inf = LayoutInflater.from(this)
         val w = dp(200)
-        for (r in related) {
+        for (r in list) {
             val v = inf.inflate(R.layout.item_video, relBox, false)
             v.layoutParams = LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) }
             v.findViewById<View>(R.id.thumbBox).layoutParams.height = dp(112)
@@ -395,38 +457,97 @@ class PlayerActivity : Activity() {
     }
 
     private fun loadRelatedThumbs() {
+        val list = currentList()
         for (k in 0 until relBox.childCount) {
             val v = relBox.getChildAt(k)
-            val r = related.getOrNull(k) ?: continue
+            val r = list.getOrNull(k) ?: continue
             ImageLoader.load(v.findViewById<ImageView>(R.id.thumb), r.thumb)
         }
     }
 
-    private fun openRelated() {
-        if (relBox.childCount == 0) return
+    private fun panelOpen() = relScroll.visibility == View.VISIBLE
+
+    private fun updateTabTexts() {
+        val open = panelOpen()
+        relTitle.text = "Video liên quan  " + if (open && panelTab == 0) "▲" else "▼"
+        chanTitle.text = "Kênh: $chanName  " + if (open && panelTab == 1) "▲" else "▼"
+        relTitle.setTextColor(resources.getColor(if (open && panelTab == 0) R.color.text else R.color.text2))
+        chanTitle.setTextColor(resources.getColor(if (open && panelTab == 1) R.color.text else R.color.text2))
+    }
+
+    /** Bấm vào thẻ: đang mở đúng thẻ đó thì đóng, không thì mở thẻ đó. */
+    private fun togglePanel(tab: Int) {
+        if (panelOpen() && panelTab == tab) { closeRelated(); scheduleHide() } else showPanel(tab, focusRow = false)
+    }
+
+    /** Mở danh sách [tab] (0 = liên quan, 1 = kênh). */
+    private fun showPanel(tab: Int, focusRow: Boolean) {
+        if (tab == 1 && chanUrl.isEmpty()) return
+        if (tab == 0 && related.isEmpty() && chanUrl.isNotEmpty()) return showPanel(1, focusRow)
+        panelTab = tab
+        if (tab == 1 && chanItems == null) {
+            loadChannel(focusRow)
+            relBox.removeAllViews()
+        } else {
+            fillRow(currentList())
+        }
         relScroll.visibility = View.VISIBLE
-        relTitle.text = "Video liên quan  ▲"
+        relScroll.scrollTo(0, 0)
+        updateTabTexts()
         loadRelatedThumbs()     // chỉ tải ảnh khi mở ra, đỡ RAM
-        relBox.getChildAt(0).requestFocus()
+        if (focusRow && relBox.childCount > 0) relBox.getChildAt(0).requestFocus()
         scheduleHide()
     }
+
+    private fun loadChannel(focusRow: Boolean) {
+        if (chanLoading) return
+        chanLoading = true
+        val my = token
+        val url = chanUrl
+        chanTitle.text = "Kênh: $chanName  (đang tải…)"
+        Bg.run({ Yt.channelVideos(url) }) { res ->
+            chanLoading = false
+            if (my != token || isFinishing) return@run
+            chanItems = res.getOrNull()?.filter { it.url != curUrl } ?: emptyList()
+            if (res.isFailure) Toast.makeText(this, "Không tải được video của kênh", Toast.LENGTH_SHORT).show()
+            if (panelOpen() && panelTab == 1) {
+                fillRow(chanItems.orEmpty())
+                loadRelatedThumbs()
+                if (focusRow && relBox.childCount > 0) relBox.getChildAt(0).requestFocus()
+            }
+            updateTabTexts()
+        }
+    }
+
+    private fun openRelated() = showPanel(panelTab, focusRow = true)
 
     private fun closeRelated() {
         relScroll.visibility = View.GONE
-        relTitle.text = "Video liên quan  ▼"
+        updateTabTexts()
         // Giải phóng ảnh khi đóng
         for (k in 0 until relBox.childCount) relBox.getChildAt(k).findViewById<ImageView>(R.id.thumb).setImageDrawable(null)
-        bPlay.requestFocus()
+        if (!isInTouchMode) bPlay.requestFocus()
     }
 
     // ---------------- Hiện/ẩn thanh điều khiển ----------------
-    private fun showOverlay(focus: View?) {
+    private fun showOverlay(focus: View?, touch: Boolean = false) {
         val wasHidden = overlay.visibility != View.VISIBLE
         overlay.visibility = View.VISIBLE
         if (wasHidden) updateTime()
-        if (focus != null) focus.requestFocus()
-        else if (wasHidden || currentFocus == null) bPlay.requestFocus()
+        if (!touch) {
+            if (focus != null) focus.requestFocus()
+            else if (wasHidden || currentFocus == null) bPlay.requestFocus()
+        }
         scheduleHide()
+    }
+
+    // Đang chạm / kéo danh sách thì chưa ẩn; thả tay ra mới đếm lại giờ ẩn
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (overlay.visibility == View.VISIBLE) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) Bg.main.removeCallbacks(hideRunnable)
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) scheduleHide()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun scheduleHide() {
@@ -442,6 +563,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun inRelated() = relScroll.visibility == View.VISIBLE && relBox.findFocus() != null
+    private fun inTabs() = tabs.findFocus() != null
     private fun inCtrls() = ctrls.findFocus() != null
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -475,7 +597,15 @@ class PlayerActivity : Activity() {
         scheduleHide()
         if (e.action == KeyEvent.ACTION_DOWN) {
             if (code == KeyEvent.KEYCODE_DPAD_DOWN && inCtrls()) { openRelated(); return true }
-            if (code == KeyEvent.KEYCODE_DPAD_UP && inRelated()) { closeRelated(); return true }
+            // Trong danh sách: lên = về 2 thẻ (Liên quan / Kênh); trên thẻ: lên = đóng, xuống = vào danh sách
+            if (code == KeyEvent.KEYCODE_DPAD_UP && inRelated()) {
+                (if (panelTab == 1) chanTitle else relTitle).requestFocus(); return true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_UP && inTabs()) { closeRelated(); return true }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN && inTabs()) {
+                if (!panelOpen()) openRelated() else if (relBox.childCount > 0) relBox.getChildAt(0).requestFocus()
+                return true
+            }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN && inRelated()) return true
         }
         return super.dispatchKeyEvent(e)
