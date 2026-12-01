@@ -526,7 +526,7 @@ class PlayerActivity : Activity() {
         updateTabTexts()
         // Giải phóng ảnh khi đóng
         for (k in 0 until relBox.childCount) relBox.getChildAt(k).findViewById<ImageView>(R.id.thumb).setImageDrawable(null)
-        if (!isInTouchMode) bPlay.requestFocus()
+        if (!overlay.isInTouchMode) bPlay.requestFocus()
     }
 
     // ---------------- Hiện/ẩn thanh điều khiển ----------------
