@@ -25,9 +25,17 @@ import com.google.android.exoplayer2.trackselection.DefaultTrackSelector
 import com.google.android.exoplayer2.video.VideoSize
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
-class PlayerActivity : Activity() {
+class PlayerActivity : Activity(), PlaybackService.Controller {
 
     private lateinit var player: ExoPlayer
+    private lateinit var selector: DefaultTrackSelector
+    private lateinit var bTimer: TextView
+    private lateinit var bBg: TextView
+    private var inBackground = false
+    // Hẹn giờ tắt: thời điểm dừng (ms) hoặc dừng khi hết video đang phát
+    private var sleepAt = 0L
+    private var sleepEndOfVideo = false
+    private val sleepRunnable = Runnable { sleepNow() }
     private lateinit var aspect: AspectFrame
     private lateinit var loadingView: ProgressBar
     private lateinit var msg: TextView
@@ -95,6 +103,8 @@ class PlayerActivity : Activity() {
         bPlay = findViewById(R.id.bPlay)
         bQuality = findViewById(R.id.bQuality)
         bSpeed = findViewById(R.id.bSpeed)
+        bTimer = findViewById(R.id.bTimer)
+        bBg = findViewById(R.id.bBg)
         relTitle = findViewById(R.id.relTitle)
         chanTitle = findViewById(R.id.chanTitle)
         tabs = findViewById(R.id.tabs)
@@ -110,7 +120,7 @@ class PlayerActivity : Activity() {
             .setTargetBufferBytes(Device.bufferBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val selector = DefaultTrackSelector(this).apply {
+        selector = DefaultTrackSelector(this).apply {
             setParameters(buildUponParameters().setMaxVideoSize(Device.maxWidth(Device.maxHeight), Device.maxHeight))
         }
         player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
@@ -127,10 +137,10 @@ class PlayerActivity : Activity() {
                 }
                 if (state == Player.STATE_ENDED) {
                     History.setPosition(curUrl, 0)
-                    playNext(auto = true)
+                    if (sleepEndOfVideo) sleepNow() else playNext(auto = true)
                 }
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlayButton()
+            override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlayButton(); refreshBg() }
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.height > 0) aspect.ratio = size.width * size.pixelWidthHeightRatio / size.height
             }
@@ -153,6 +163,17 @@ class PlayerActivity : Activity() {
         findViewById<View>(R.id.bNext).setOnClickListener { playNext(auto = false) }
         bQuality.setOnClickListener { chooseQuality() }
         bSpeed.setOnClickListener { chooseSpeed() }
+        bTimer.setOnClickListener { chooseSleep() }
+        bBg.setOnClickListener {
+            prefs.edit().putBoolean("bg", !bgOn).apply()
+            updateBgButton()
+            Toast.makeText(this, if (bgOn) "Nghe nền: BẬT - thoát ra màn hình chính vẫn nghe tiếp" else "Nghe nền: TẮT", Toast.LENGTH_SHORT).show()
+            if (bgOn) askNotifyPermission()
+            showOverlay(bBg)
+        }
+        updateBgButton()
+        PlaybackService.Ctl.controller = this
+        if (bgOn) askNotifyPermission()
         relTitle.setOnClickListener { if (panelOpen()) { closeRelated(); scheduleHide() } else showPanel(focusRow = false) }
         relHeader.setOnClickListener { closeRelated(); scheduleHide() }
 
@@ -215,6 +236,7 @@ class PlayerActivity : Activity() {
                 info = i
                 vTitle.text = i.name
                 vSub.text = i.uploaderName
+                refreshBg()
                 val item = Yt.toItem(i)
                 val resume = History.position(i.url)
                 History.add(item)
@@ -344,7 +366,7 @@ class PlayerActivity : Activity() {
         play(url, remember = false)
     }
 
-    private fun togglePlay() {
+    override fun togglePlay() {
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.playWhenReady = !player.playWhenReady
         if (!player.playWhenReady) savePosition()
@@ -369,6 +391,7 @@ class PlayerActivity : Activity() {
 
     private fun updateTime() {
         if (isFinishing) return
+        if (sleepAt > 0 && overlay.visibility == View.VISIBLE) updateTimerButton()
         val pos = player.currentPosition
         if (overlay.visibility == View.VISIBLE && !userSeeking && !seek.isFocused) {
             seek.progress = (pos / 1000).toInt()
@@ -632,11 +655,103 @@ class PlayerActivity : Activity() {
     override fun onPause() {
         super.onPause()
         savePosition()
+        // Nghe nền: thoát ra ngoài vẫn phát tiếp
+        if (!(bgOn && player.playWhenReady && !isFinishing)) player.playWhenReady = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isFinishing && bgOn && player.playWhenReady) {
+            inBackground = true
+            // Không có màn hình -> tắt phần hình cho nhẹ máy, chỉ còn tiếng
+            selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO, true))
+            PlaybackService.show(this)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (inBackground) {
+            inBackground = false
+            selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO, false))
+            PlaybackService.hide(this)
+        }
+    }
+
+    // ---------------- Nghe nền / Hẹn giờ ----------------
+    private val bgOn: Boolean
+        get() = prefs.getBoolean("bg", !packageManager.hasSystemFeature("android.software.leanback")) // điện thoại: bật sẵn, TV: tắt sẵn
+
+    private fun updateBgButton() { bBg.text = if (bgOn) "Nghe nền: Bật" else "Nghe nền: Tắt" }
+
+    private fun askNotifyPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            try { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 11) } catch (_: Exception) {}
+        }
+    }
+
+    private fun refreshBg() { if (inBackground) PlaybackService.show(this) }
+
+    // PlaybackService.Controller (nút trên thông báo / tai nghe)
+    override val npTitle: String get() = vTitle.text?.toString().orEmpty()
+    override val npSub: String get() = vSub.text?.toString().orEmpty()
+    override val npPlaying: Boolean get() = player.playWhenReady
+    override fun next() = playNext(auto = false)
+    override fun prev() = playPrev()
+    override fun stopAll() {
+        savePosition()
         player.playWhenReady = false
+        finish()
+    }
+
+    private fun chooseSleep() {
+        val mins = intArrayOf(15, 30, 45, 60, 90, 120)
+        val labels = ArrayList<String>()
+        labels.add(if (sleepAt == 0L && !sleepEndOfVideo) "✓  Không hẹn giờ" else "    Tắt hẹn giờ")
+        labels.add((if (sleepEndOfVideo) "✓  " else "    ") + "Hết video đang phát")
+        for (m in mins) labels.add("    Sau $m phút")
+        AlertDialog.Builder(this).setTitle("Hẹn giờ tắt").setItems(labels.toTypedArray()) { _, w ->
+            Bg.main.removeCallbacks(sleepRunnable)
+            sleepAt = 0L; sleepEndOfVideo = false
+            when (w) {
+                0 -> Toast.makeText(this, "Đã tắt hẹn giờ", Toast.LENGTH_SHORT).show()
+                1 -> { sleepEndOfVideo = true; Toast.makeText(this, "Sẽ dừng khi hết video này", Toast.LENGTH_SHORT).show() }
+                else -> {
+                    val m = mins[w - 2]
+                    sleepAt = System.currentTimeMillis() + m * 60_000L
+                    Bg.main.postDelayed(sleepRunnable, m * 60_000L)
+                    Toast.makeText(this, "Sẽ dừng sau $m phút", Toast.LENGTH_SHORT).show()
+                }
+            }
+            updateTimerButton()
+        }.show()
+        showOverlay(bTimer)
+    }
+
+    private fun updateTimerButton() {
+        bTimer.text = when {
+            sleepEndOfVideo -> "Hết video"
+            sleepAt > 0 -> "Còn ${((sleepAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)} phút"
+            else -> "Hẹn giờ"
+        }
+    }
+
+    private fun sleepNow() {
+        sleepAt = 0L; sleepEndOfVideo = false
+        Bg.main.removeCallbacks(sleepRunnable)
+        savePosition()
+        player.playWhenReady = false
+        updateTimerButton()
+        refreshBg()
+        Toast.makeText(this, "Hết giờ hẹn - đã tạm dừng", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        Bg.main.removeCallbacks(sleepRunnable)
+        if (PlaybackService.Ctl.controller === this) PlaybackService.Ctl.controller = null
+        PlaybackService.hide(this)
         token++
         Bg.main.removeCallbacks(tick)
         Bg.main.removeCallbacks(hideRunnable)

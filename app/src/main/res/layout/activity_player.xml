@@ -118,6 +118,8 @@
             <TextView android:id="@+id/bNext" style="@style/CtrlBtn" android:drawableTop="@drawable/ic_next" android:text="Tiếp" />
             <TextView android:id="@+id/bQuality" style="@style/CtrlBtn" android:drawableTop="@drawable/ic_hd" android:text="720p" />
             <TextView android:id="@+id/bSpeed" style="@style/CtrlBtn" android:drawableTop="@drawable/ic_speed" android:text="Tốc độ 1x" />
+            <TextView android:id="@+id/bTimer" style="@style/CtrlBtn" android:drawableTop="@drawable/ic_timer" android:text="Hẹn giờ" />
+            <TextView android:id="@+id/bBg" style="@style/CtrlBtn" android:drawableTop="@drawable/ic_bg" android:text="Nghe nền" />
         </LinearLayout>
 
         <!-- Nút mở/đóng danh sách video (bấm, vuốt lên, hoặc phím xuống) -->
