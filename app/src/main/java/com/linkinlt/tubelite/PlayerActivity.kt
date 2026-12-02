@@ -164,16 +164,10 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         bQuality.setOnClickListener { chooseQuality() }
         bSpeed.setOnClickListener { chooseSpeed() }
         bTimer.setOnClickListener { chooseSleep() }
-        bBg.setOnClickListener {
-            prefs.edit().putBoolean("bg", !bgOn).apply()
-            updateBgButton()
-            Toast.makeText(this, if (bgOn) "Nghe nền: BẬT - thoát ra màn hình chính vẫn nghe tiếp" else "Nghe nền: TẮT", Toast.LENGTH_SHORT).show()
-            if (bgOn) askNotifyPermission()
-            showOverlay(bBg)
-        }
-        updateBgButton()
+        // Nghe nền luôn bật: không cần nút nữa
+        bBg.visibility = View.GONE
         PlaybackService.Ctl.controller = this
-        if (bgOn) askNotifyPermission()
+        askNotifyPermission()
         relTitle.setOnClickListener { if (panelOpen()) { closeRelated(); scheduleHide() } else showPanel(focusRow = false) }
         relHeader.setOnClickListener { closeRelated(); scheduleHide() }
 
@@ -655,13 +649,13 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     override fun onPause() {
         super.onPause()
         savePosition()
-        // Nghe nền: thoát ra ngoài vẫn phát tiếp
-        if (!(bgOn && player.playWhenReady && !isFinishing)) player.playWhenReady = false
+        // Nghe nền luôn bật: thoát ra ngoài vẫn phát tiếp (chỉ dừng khi đóng hẳn trình phát)
+        if (isFinishing) player.playWhenReady = false
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isFinishing && bgOn && player.playWhenReady) {
+        if (!isFinishing) {
             inBackground = true
             // Không có màn hình -> tắt phần hình cho nhẹ máy, chỉ còn tiếng
             selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO, true))
@@ -674,15 +668,13 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         if (inBackground) {
             inBackground = false
             selector.setParameters(selector.buildUponParameters().setTrackTypeDisabled(com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO, false))
-            PlaybackService.hide(this)
         }
+        // Bật dịch vụ nghe nền ngay khi trình phát đang hiện trên màn hình
+        // (Android mới không cho bật lúc app đã ở nền) -> ra màn hình chính là nghe tiếp luôn
+        PlaybackService.show(this)
     }
 
     // ---------------- Nghe nền / Hẹn giờ ----------------
-    private val bgOn: Boolean
-        get() = prefs.getBoolean("bg", !packageManager.hasSystemFeature("android.software.leanback")) // điện thoại: bật sẵn, TV: tắt sẵn
-
-    private fun updateBgButton() { bBg.text = if (bgOn) "Nghe nền: Bật" else "Nghe nền: Tắt" }
 
     private fun askNotifyPermission() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -691,7 +683,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         }
     }
 
-    private fun refreshBg() { if (inBackground) PlaybackService.show(this) }
+    private fun refreshBg() { if (!isFinishing) PlaybackService.show(this) }
 
     // PlaybackService.Controller (nút trên thông báo / tai nghe)
     override val npTitle: String get() = vTitle.text?.toString().orEmpty()
