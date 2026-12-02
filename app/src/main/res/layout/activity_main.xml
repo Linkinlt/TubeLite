@@ -17,19 +17,25 @@
         android:paddingTop="24dp"
         android:paddingBottom="16dp">
 
-        <!-- Nút "đang phát" (thay chữ TubeLite): sáng đỏ khi có video đang phát, bấm để quay lại trình phát -->
-        <ImageView
+        <!-- Logo MTube: bấm để quay lại video đang phát -->
+        <TextView
             android:id="@+id/nowBtn"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:layout_marginLeft="8dp"
-            android:layout_marginBottom="20dp"
-            android:alpha="0.35"
-            android:background="@drawable/now_btn"
-            android:contentDescription="Đang phát"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="22dp"
+            android:background="@drawable/ctrl_btn"
+            android:drawableLeft="@drawable/ic_logo"
+            android:drawablePadding="8dp"
             android:focusable="true"
-            android:padding="14dp"
-            android:src="@drawable/ic_play" />
+            android:gravity="center_vertical"
+            android:paddingLeft="8dp"
+            android:paddingTop="4dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="4dp"
+            android:text="MTube"
+            android:textColor="@color/text"
+            android:textSize="24sp"
+            android:textStyle="bold" />
 
         <TextView android:id="@+id/navSearch" style="@style/SideItem"
             android:drawableLeft="@drawable/ic_search" android:text="Tìm kiếm" />
@@ -86,6 +92,16 @@
                 android:textColor="@color/text"
                 android:textSize="15sp" />
             <ImageView
+                android:id="@+id/nowPrev"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/ctrl_btn"
+                android:contentDescription="Video trước"
+                android:focusable="true"
+                android:padding="11dp"
+                android:src="@drawable/ic_prev" />
+            <ImageView
                 android:id="@+id/nowPlay"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -95,6 +111,16 @@
                 android:focusable="true"
                 android:padding="11dp"
                 android:src="@drawable/ic_pause" />
+            <ImageView
+                android:id="@+id/nowNext"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="4dp"
+                android:background="@drawable/ctrl_btn"
+                android:contentDescription="Video tiếp"
+                android:focusable="true"
+                android:padding="11dp"
+                android:src="@drawable/ic_next" />
             <ImageView
                 android:id="@+id/nowStop"
                 android:layout_width="48dp"

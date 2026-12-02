@@ -127,7 +127,7 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
         val playing = c?.npPlaying == true
         b.setSmallIcon(R.drawable.ic_bg)
-            .setContentTitle(c?.npTitle ?: "YouTube Lite")
+            .setContentTitle(c?.npTitle ?: "MTube")
             .setContentText(c?.npSub ?: "")
             .setContentIntent(openPi)
             .setOngoing(playing)

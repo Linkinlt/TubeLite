@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         navUpdate.text = "Giới thiệu"
         navUpdate.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("TubeLite")
+                .setTitle("MTube")
                 .setMessage("Ứng dụng YouTube nhẹ cho các thiết bị Android 5.\n\nPhiên bản: build ${BuildConfig.VERSION_CODE}\n\nTB")
                 .setPositiveButton("Kiểm tra cập nhật") { _, _ -> Updater.check(this) }
                 .setNegativeButton("Đóng", null)
@@ -146,7 +146,7 @@ class MainActivity : Activity() {
     }
 
     // ---------------- Đang phát (nút play bên trái + thanh điều khiển trên cùng) ----------------
-    private lateinit var nowBtn: ImageView
+    private lateinit var nowBtn: TextView
     private lateinit var nowBar: View
     private lateinit var nowTitle: TextView
     private lateinit var nowPlay: ImageView
@@ -168,6 +168,8 @@ class MainActivity : Activity() {
             else Toast.makeText(this, "Chưa có video nào đang phát", Toast.LENGTH_SHORT).show()
         }
         nowTitle.setOnClickListener { openPlayer() }
+        findViewById<View>(R.id.nowPrev).setOnClickListener { PlaybackService.Ctl.controller?.prev() }
+        findViewById<View>(R.id.nowNext).setOnClickListener { PlaybackService.Ctl.controller?.next() }
         nowPlay.setOnClickListener { PlaybackService.Ctl.controller?.togglePlay(); Bg.main.postDelayed({ updateNowPlaying() }, 150) }
         findViewById<View>(R.id.nowStop).setOnClickListener {
             PlaybackService.Ctl.controller?.stopAll()
@@ -184,13 +186,9 @@ class MainActivity : Activity() {
                 nowBar.visibility = View.GONE
                 if (hadFocus) navTrending.requestFocus()
             }
-            nowBtn.alpha = 0.35f
-            nowBtn.isActivated = false
             return
         }
         nowBar.visibility = View.VISIBLE
-        nowBtn.alpha = 1f
-        nowBtn.isActivated = c.npPlaying
         val t = c.npTitle
         if (nowTitle.text.toString() != t) nowTitle.text = t.ifEmpty { "Đang tải video…" }
         nowPlay.setImageResource(if (c.npPlaying) R.drawable.ic_pause else R.drawable.ic_play)

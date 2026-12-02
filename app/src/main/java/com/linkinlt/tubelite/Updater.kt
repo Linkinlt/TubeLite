@@ -57,7 +57,7 @@ object Updater {
     fun prompt(act: Activity, info: Info) {
         if (act.isFinishing) return
         AlertDialog.Builder(act)
-            .setTitle("Có bản TubeLite mới: build ${info.build}")
+            .setTitle("Có bản MTube mới: build ${info.build}")
             .setMessage(info.notes.ifEmpty { "Cập nhật ngay?" })
             .setPositiveButton("Cập nhật") { _, _ -> download(act) }
             .setNegativeButton("Để sau", null)
