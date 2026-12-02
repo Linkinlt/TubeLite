@@ -2,6 +2,7 @@ package com.linkinlt.tubelite
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.KeyEvent
@@ -642,8 +643,22 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         when {
             panelOpen() -> closeRelated()
             overlay.visibility == View.VISIBLE && player.playWhenReady && msg.visibility != View.VISIBLE -> hideOverlay()
-            else -> { savePosition(); finish() }
+            else -> {
+                savePosition()
+                if (player.playWhenReady && msg.visibility != View.VISIBLE) {
+                    // Đang phát: về trang chủ nhưng vẫn phát tiếp, điều khiển ở thanh "đang phát"
+                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                } else finish()
+            }
         }
+    }
+
+    /** Mở video khác khi trình phát đang chạy nền (từ trang chủ). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val url = intent.getStringExtra(EXTRA_URL) ?: return
+        setIntent(intent)
+        if (url != curUrl) play(url, remember = true)
     }
 
     override fun onPause() {

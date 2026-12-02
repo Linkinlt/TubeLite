@@ -17,15 +17,19 @@
         android:paddingTop="24dp"
         android:paddingBottom="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+        <!-- Nút "đang phát" (thay chữ TubeLite): sáng đỏ khi có video đang phát, bấm để quay lại trình phát -->
+        <ImageView
+            android:id="@+id/nowBtn"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:layout_marginLeft="8dp"
-            android:layout_marginBottom="28dp"
-            android:text="TubeLite"
-            android:textColor="@color/red"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:layout_marginBottom="20dp"
+            android:alpha="0.35"
+            android:background="@drawable/now_btn"
+            android:contentDescription="Đang phát"
+            android:focusable="true"
+            android:padding="14dp"
+            android:src="@drawable/ic_play" />
 
         <TextView android:id="@+id/navSearch" style="@style/SideItem"
             android:drawableLeft="@drawable/ic_search" android:text="Tìm kiếm" />
@@ -52,6 +56,56 @@
         android:paddingLeft="24dp"
         android:paddingRight="24dp"
         android:paddingTop="20dp">
+
+        <!-- Thanh điều khiển video đang phát (nằm trên cùng, đẩy hàng gợi ý xuống dưới) -->
+        <LinearLayout
+            android:id="@+id/nowBar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/now_bar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/nowTitle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/ctrl_btn"
+                android:drawableLeft="@drawable/ic_bg"
+                android:drawablePadding="10dp"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
+            <ImageView
+                android:id="@+id/nowPlay"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/ctrl_btn"
+                android:contentDescription="Phát / Tạm dừng"
+                android:focusable="true"
+                android:padding="11dp"
+                android:src="@drawable/ic_pause" />
+            <ImageView
+                android:id="@+id/nowStop"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="4dp"
+                android:background="@drawable/ctrl_btn"
+                android:contentDescription="Dừng hẳn"
+                android:focusable="true"
+                android:padding="12dp"
+                android:src="@drawable/ic_stop" />
+        </LinearLayout>
 
         <!-- Ô tìm kiếm -->
         <LinearLayout

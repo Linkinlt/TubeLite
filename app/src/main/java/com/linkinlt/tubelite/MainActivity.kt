@@ -13,6 +13,7 @@ import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.GridView
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -69,6 +70,7 @@ class MainActivity : Activity() {
         pageTitle = findViewById(R.id.pageTitle)
         grid = findViewById(R.id.grid)
         status = findViewById(R.id.status)
+        setupNowPlaying()
 
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, pos, _ -> open(adapter.items[pos]) }
@@ -134,6 +136,69 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (tab == Tab.HISTORY) showHistory()
+        Bg.main.removeCallbacks(nowTick)
+        Bg.main.post(nowTick)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Bg.main.removeCallbacks(nowTick)
+    }
+
+    // ---------------- Đang phát (nút play bên trái + thanh điều khiển trên cùng) ----------------
+    private lateinit var nowBtn: ImageView
+    private lateinit var nowBar: View
+    private lateinit var nowTitle: TextView
+    private lateinit var nowPlay: ImageView
+
+    private val nowTick = object : Runnable {
+        override fun run() {
+            updateNowPlaying()
+            Bg.main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun setupNowPlaying() {
+        nowBtn = findViewById(R.id.nowBtn)
+        nowBar = findViewById(R.id.nowBar)
+        nowTitle = findViewById(R.id.nowTitle)
+        nowPlay = findViewById(R.id.nowPlay)
+        nowBtn.setOnClickListener {
+            if (PlaybackService.Ctl.controller != null) openPlayer()
+            else Toast.makeText(this, "Chưa có video nào đang phát", Toast.LENGTH_SHORT).show()
+        }
+        nowTitle.setOnClickListener { openPlayer() }
+        nowPlay.setOnClickListener { PlaybackService.Ctl.controller?.togglePlay(); Bg.main.postDelayed({ updateNowPlaying() }, 150) }
+        findViewById<View>(R.id.nowStop).setOnClickListener {
+            PlaybackService.Ctl.controller?.stopAll()
+            Bg.main.postDelayed({ updateNowPlaying() }, 150)
+        }
+        updateNowPlaying()
+    }
+
+    private fun updateNowPlaying() {
+        val c = PlaybackService.Ctl.controller
+        if (c == null) {
+            if (nowBar.visibility != View.GONE) {
+                val hadFocus = nowBar.hasFocus()
+                nowBar.visibility = View.GONE
+                if (hadFocus) navTrending.requestFocus()
+            }
+            nowBtn.alpha = 0.35f
+            nowBtn.isActivated = false
+            return
+        }
+        nowBar.visibility = View.VISIBLE
+        nowBtn.alpha = 1f
+        nowBtn.isActivated = c.npPlaying
+        val t = c.npTitle
+        if (nowTitle.text.toString() != t) nowTitle.text = t.ifEmpty { "Đang tải video…" }
+        nowPlay.setImageResource(if (c.npPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+    }
+
+    /** Quay lại trình phát đang chạy (không mở mới). */
+    private fun openPlayer() {
+        startActivity(Intent(this, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     // ---------------- Tabs ----------------
@@ -310,7 +375,10 @@ class MainActivity : Activity() {
 
     // ---------------- Mở video ----------------
     private fun open(item: VItem) {
-        startActivity(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_URL, item.url))
+        // Đang có trình phát chạy nền -> dùng lại nó (không mở 2 trình phát cùng lúc)
+        startActivity(Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_URL, item.url)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     // ---------------- Phím điều khiển ----------------
