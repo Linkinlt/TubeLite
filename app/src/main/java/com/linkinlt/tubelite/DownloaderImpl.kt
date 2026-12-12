@@ -13,6 +13,17 @@ object DownloaderImpl : Downloader() {
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
 
+    /** Chỉ dùng IPv4: link video YouTube gắn với địa chỉ mạng lúc lấy link. Nếu lấy link qua IPv6 mà tải
+     *  video qua IPv4 (hoặc ngược lại) thì YouTube từ chối (BAD_HTTP_STATUS 403) -> dùng 1 loại cho chắc. */
+    val client4: OkHttpClient by lazy {
+        client.newBuilder().dns(object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                val all = okhttp3.Dns.SYSTEM.lookup(hostname)
+                return all.filter { it is java.net.Inet4Address }.ifEmpty { all }
+            }
+        }).build()
+    }
+
     val client: OkHttpClient by lazy {
         val b = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
