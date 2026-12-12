@@ -16,7 +16,12 @@ import java.io.File
  * nếu số build lớn hơn bản đang cài thì tải TubeLite.apk và cài đè.
  */
 object Updater {
-    private const val BASE = "https://raw.githubusercontent.com/Linkinlt/TubeLite-update/main/"
+    private const val RAW = "https://raw.githubusercontent.com/Linkinlt/TubeLite-update/main/"
+    private const val API_SHA = "https://api.github.com/repos/Linkinlt/TubeLite-update/commits/main"
+    private const val CDN = "https://cdn.jsdelivr.net/gh/Linkinlt/TubeLite-update@"
+
+    /** Địa chỉ đang dùng: raw.githubusercontent (mặc định) hoặc jsDelivr (khi mạng chặn raw.githubusercontent). */
+    @Volatile private var BASE = RAW
 
     class Info(val build: Int, val name: String, val notes: String)
 
@@ -25,12 +30,23 @@ object Updater {
     private fun get(url: String): okhttp3.Response =
         DownloaderImpl.client.newCall(okhttp3.Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute()
 
-    fun fetch(): Info? {
-        get(BASE + "version.json?t=" + System.currentTimeMillis()).use { r ->
+    private fun read(base: String): Info? {
+        get(base + "version.json?t=" + System.currentTimeMillis()).use { r ->
             if (!r.isSuccessful) return null
             val o = JSONObject(r.body?.string() ?: return null)
             return Info(o.optInt("build"), o.optString("name"), o.optString("notes"))
         }
+    }
+
+    fun fetch(): Info? {
+        try { read(RAW)?.let { BASE = RAW; return it } } catch (_: Exception) {}
+        // Dự phòng: một số mạng chặn raw.githubusercontent.com -> lấy qua jsDelivr theo đúng bản mới nhất
+        return try {
+            val sha = get(API_SHA).use { r -> if (r.isSuccessful) JSONObject(r.body?.string() ?: "{}").optString("sha") else "" }
+            if (sha.isEmpty()) return null
+            val cdn = "$CDN$sha/"
+            read(cdn)?.also { BASE = cdn }
+        } catch (_: Exception) { null }
     }
 
     /** Kiểm tra ngầm khi mở app: chỉ báo về có bản mới hay không. */
@@ -69,7 +85,7 @@ object Updater {
         val p = act.getSharedPreferences("updater", Context.MODE_PRIVATE)
         val key = "asked_${info.build}"
         val now = System.currentTimeMillis()
-        if (now - p.getLong(key, 0L) < 12L * 60 * 60 * 1000) return
+        if (now - p.getLong(key, 0L) < 6L * 60 * 60 * 1000) return
         p.edit().putLong(key, now).apply()
         prompt(act, info)
     }

@@ -107,11 +107,6 @@ class MainActivity : Activity() {
                 .setNegativeButton("Đóng", null)
                 .show()
         }
-        // Mở app thì kiểm tra ngầm, có bản mới thì báo ở mục Giới thiệu + hiện bảng hỏi cập nhật
-        Updater.checkSilent { info ->
-            navUpdate.text = "Giới thiệu  •  Có bản mới"
-            Updater.promptIfDue(this, info)
-        }
 
         searchInput.setOnEditorActionListener { _, actionId, ev ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE ||
@@ -138,6 +133,22 @@ class MainActivity : Activity() {
         if (tab == Tab.HISTORY) showHistory()
         Bg.main.removeCallbacks(nowTick)
         Bg.main.post(nowTick)
+        autoCheckUpdate()
+    }
+
+    /**
+     * Kiểm tra bản mới mỗi lần quay lại app (không chỉ lúc mở lần đầu: TV thường giữ app chạy ngầm
+     * nhiều ngày nên trước đây không bao giờ hỏi). Tối đa 1 lần / 2 tiếng.
+     */
+    private fun autoCheckUpdate() {
+        val p = getSharedPreferences("updater", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("last_check", 0L) < 2L * 60 * 60 * 1000) return
+        p.edit().putLong("last_check", now).apply()
+        Updater.checkSilent { info ->
+            navUpdate.text = "Giới thiệu  •  Có bản mới"
+            if (!isFinishing) Updater.promptIfDue(this, info)
+        }
     }
 
     override fun onPause() {
