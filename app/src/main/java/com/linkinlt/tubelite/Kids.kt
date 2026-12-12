@@ -25,8 +25,7 @@ object Kids {
         val duration: Long,
         val muxed: List<Fmt>,
         val videos: List<Fmt>,
-        val audios: List<Fmt>,
-        val v4: Boolean = false
+        val audios: List<Fmt>
     ) {
         fun heights(): List<Int> = (videos.filter { ok(it) } + muxed).map { it.height }
             .filter { it in 1..Device.maxHeight }.distinct().sortedDescending()
@@ -45,7 +44,7 @@ object Kids {
             mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"))
     )
 
-    private fun request(c: Client, id: String, v4: Boolean): JSONObject {
+    private fun request(c: Client, id: String): JSONObject {
         val client = JSONObject().put("clientName", c.name).put("clientVersion", c.version).put("hl", "vi").put("gl", "VN")
         c.extra.forEach { (k, v) -> client.put(k, v) }
         val body = JSONObject()
@@ -60,18 +59,17 @@ object Kids {
             .header("X-YouTube-Client-Version", c.version)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        (if (v4) DownloaderImpl.client4 else DownloaderImpl.client).newCall(req).execute().use { r -> return JSONObject(r.body?.string() ?: "{}") }
+        DownloaderImpl.client.newCall(req).execute().use { r -> return JSONObject(r.body?.string() ?: "{}") }
     }
 
     /** first: thử client nào trước (0 = ANDROID, 1 = IOS) — đổi client khi link cũ bị từ chối. */
-    /** v4 = true: cả lấy link lẫn tải video đều đi IPv4 (sửa lỗi link bị từ chối trên một số TV/mạng). */
-    fun fetch(url: String, first: Int = 0, v4: Boolean = false): Video {
+    fun fetch(url: String, first: Int = 0): Video {
         val id = Yt.videoId(url) ?: throw IllegalArgumentException("Link không hợp lệ")
         var last: Exception = IllegalStateException("Video không xem được")
         val order = clients.drop(first % clients.size) + clients.take(first % clients.size)
         for (c in order) {
             try {
-                val resp = request(c, id, v4)
+                val resp = request(c, id)
                 val status = resp.optJSONObject("playabilityStatus")
                 if (status != null && !status.optString("status").equals("OK", true))
                     throw IllegalStateException("Video không xem được (${status.optString("status")})")
@@ -85,7 +83,7 @@ object Kids {
                 val audios = adaptive.filter { it.mime.startsWith("audio/mp4") }
                 if (muxed.isEmpty() && (videos.isEmpty() || audios.isEmpty())) throw IllegalStateException("Không có luồng phát")
                 return Video(id, details.optString("title"), details.optString("author"),
-                    details.optString("lengthSeconds").toLongOrNull() ?: 0L, muxed, videos, audios, v4)
+                    details.optString("lengthSeconds").toLongOrNull() ?: 0L, muxed, videos, audios)
             } catch (e: Exception) { last = e }
         }
         throw last
@@ -118,10 +116,6 @@ object Kids {
 
     fun ok(f: Fmt) = Device.codecOk(f.mime.contains("vp9"), f.mime.contains("avc1"), f.height, f.fps)
 
-    private val okDs by lazy {
-        com.google.android.exoplayer2.ext.okhttp.OkHttpDataSource.Factory(DownloaderImpl.client4)
-    }
-
     private val rangeDs by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(true).setRnParameterEnabled(true) }
     private val plainDs by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(false).setRnParameterEnabled(true) }
 
@@ -133,7 +127,7 @@ object Kids {
                 .thenBy { if (it.fps in 1..30) 0 else 1 }).firstOrNull()
                 ?: v.videos.filter { it.mime.contains("avc1") }.minByOrNull { it.height } ?: v.videos.minByOrNull { it.height }!!
             val audio = v.audios.filter { it.bitrate in 1..170_000 }.maxByOrNull { it.bitrate } ?: v.audios.minByOrNull { it.bitrate }!!
-            val f = ProgressiveMediaSource.Factory(if (v.v4) okDs else rangeDs)
+            val f = ProgressiveMediaSource.Factory(rangeDs)
             val src = MergingMediaSource(true,
                 f.createMediaSource(MediaItem.fromUri(video.url)),
                 f.createMediaSource(MediaItem.fromUri(audio.url)))
@@ -141,6 +135,6 @@ object Kids {
         }
         val m = v.muxed.filter { it.height in 1..maxH }.maxByOrNull { it.height } ?: v.muxed.minByOrNull { it.height }
             ?: throw IllegalStateException("Không có luồng phát")
-        return Built(ProgressiveMediaSource.Factory(if (v.v4) okDs else plainDs).createMediaSource(MediaItem.fromUri(m.url)), m.height)
+        return Built(ProgressiveMediaSource.Factory(plainDs).createMediaSource(MediaItem.fromUri(m.url)), m.height)
     }
 }

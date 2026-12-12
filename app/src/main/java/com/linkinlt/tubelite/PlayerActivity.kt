@@ -134,8 +134,6 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             override fun onPlaybackStateChanged(state: Int) {
                 loadingView.visibility = if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
-                    // Đường IPv4 chạy được trên máy này -> lần sau dùng luôn, khỏi chờ lỗi rồi mới thử lại
-                    if (kids?.v4 == true && !prefs.getBoolean("v4", false)) prefs.edit().putBoolean("v4", true).apply()
                     val d = player.duration
                     if (d > 0) { seek.max = (d / 1000).toInt(); tDur.text = fmtTime(d / 1000) }
                 }
@@ -229,11 +227,6 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         vTitle.text = ""; vSub.text = ""
         tPos.text = "0:00"; tDur.text = "0:00"; seek.progress = 0
         info = null; kids = null
-        if (prefs.getBoolean("v4", false)) {
-            // Máy này cần đường IPv4 (đã thử thành công trước đây)
-            playKids(url, my, IllegalStateException("Video không xem được"), v4 = true)
-            return
-        }
         Bg.run({ Yt.stream(url) }) { res ->
             if (my != token || isFinishing) return@run
             res.onSuccess { i ->
@@ -260,9 +253,9 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     }
 
     /** Video "dành cho trẻ em": thử lấy luồng theo kiểu trình phát nhúng. */
-    private fun playKids(url: String, my: Int, first: Throwable, v4: Boolean = false) {
+    private fun playKids(url: String, my: Int, first: Throwable) {
         Bg.run({
-            val v = Kids.fetch(url, 0, v4)
+            val v = Kids.fetch(url)
             val rel = try {
                 Yt.search(Yt.searchHandler(v.author.ifEmpty { v.title })).items.filter { Yt.videoId(it.url) != v.id }.take(20)
             } catch (_: Exception) { emptyList() }
@@ -335,7 +328,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
             e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
             e.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
-        if (net && refetches < 4 && curUrl.isNotEmpty()) {
+        if (net && refetches < 3 && curUrl.isNotEmpty()) {
             refetches++
             reload(player.currentPosition.coerceAtLeast(0))
             return
@@ -347,7 +340,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
                 return
             }
             loadingView.visibility = View.GONE
-            showMsg("Không phát được video này (${e.errorCodeName}${httpCode(e)})")
+            showMsg("Không phát được video này (${e.errorCodeName})")
             return
         }
         val i = info ?: return
@@ -358,17 +351,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             return
         }
         loadingView.visibility = View.GONE
-        showMsg("Không phát được video này (${e.errorCodeName}${httpCode(e)})")
-    }
-
-    /** Mã lỗi máy chủ (403, 404...) để dễ tìm nguyên nhân. */
-    private fun httpCode(e: PlaybackException): String {
-        var c: Throwable? = e
-        while (c != null) {
-            if (c is com.google.android.exoplayer2.upstream.HttpDataSource.InvalidResponseCodeException) return " " + c.responseCode
-            c = c.cause
-        }
-        return ""
+        showMsg("Không phát được video này (${e.errorCodeName})")
     }
 
     /** Lấy lại link mới cho video đang xem rồi phát tiếp từ posMs. */
@@ -380,15 +363,10 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         loadingView.visibility = View.VISIBLE
         msg.visibility = View.GONE
         Bg.run({
-            // Lần 1: lấy lại như cũ. Lần 2: đường dự phòng, đổi client. Lần 3-4: đi hẳn IPv4 (link YouTube
-            // gắn với địa chỉ mạng; TV lấy link qua IPv6 mà tải qua IPv4 thì bị từ chối)
-            val v4Now = kids?.v4 == true
-            when {
-                v4Now -> Kids.fetch(url, n, v4 = true)
-                !wasKids && n == 1 -> try { Yt.stream(url) } catch (t: Throwable) { Kids.fetch(url, 0) }
-                n == 2 -> Kids.fetch(url, if (wasKids) 1 else 0)
-                else -> Kids.fetch(url, n - 3, v4 = true)
-            }
+            // Lần 1: lấy lại như cũ. Lần 2-3: dùng đường dự phòng, đổi client
+            if (!wasKids && n == 1) {
+                try { Yt.stream(url) } catch (t: Throwable) { Kids.fetch(url, 0) }
+            } else Kids.fetch(url, if (wasKids) n else n - 1)
         }) { res ->
             if (my != token || isFinishing) return@run
             res.onSuccess { r ->
