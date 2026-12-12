@@ -62,10 +62,12 @@ object Kids {
         DownloaderImpl.client.newCall(req).execute().use { r -> return JSONObject(r.body?.string() ?: "{}") }
     }
 
-    fun fetch(url: String): Video {
+    /** first: thử client nào trước (0 = ANDROID, 1 = IOS) — đổi client khi link cũ bị từ chối. */
+    fun fetch(url: String, first: Int = 0): Video {
         val id = Yt.videoId(url) ?: throw IllegalArgumentException("Link không hợp lệ")
         var last: Exception = IllegalStateException("Video không xem được")
-        for (c in clients) {
+        val order = clients.drop(first % clients.size) + clients.take(first % clients.size)
+        for (c in order) {
             try {
                 val resp = request(c, id)
                 val status = resp.optJSONObject("playabilityStatus")

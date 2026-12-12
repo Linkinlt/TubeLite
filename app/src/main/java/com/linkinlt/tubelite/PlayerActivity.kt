@@ -73,6 +73,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     private var token = 0
     private var curHeight = 0
     private var triedMuxed = false
+    private var refetches = 0   // số lần tự lấy lại link khi YouTube từ chối link cũ
     private var speed = 1f
     private var userSeeking = false
 
@@ -215,6 +216,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         if (remember && curUrl.isNotEmpty()) { savePosition(); back.add(curUrl) }
         curUrl = url
         triedMuxed = false
+        refetches = 0
         val my = ++token
         player.stop()
         msg.visibility = View.GONE
@@ -320,6 +322,17 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     }
 
     private fun onError(e: PlaybackException) {
+        // Link video bị YouTube từ chối (hết hạn khi tạm dừng lâu / nghe nền lâu, đổi mạng...) hoặc rớt mạng:
+        // tự lấy link mới và phát tiếp đúng chỗ đang xem, thử tối đa 3 lần
+        val net = e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+        if (net && refetches < 3 && curUrl.isNotEmpty()) {
+            refetches++
+            reload(player.currentPosition.coerceAtLeast(0))
+            return
+        }
         kids?.let { v ->
             if (!triedMuxed && v.muxed.isNotEmpty()) {
                 triedMuxed = true
@@ -339,6 +352,34 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         }
         loadingView.visibility = View.GONE
         showMsg("Không phát được video này (${e.errorCodeName})")
+    }
+
+    /** Lấy lại link mới cho video đang xem rồi phát tiếp từ posMs. */
+    private fun reload(posMs: Long) {
+        val url = curUrl
+        val my = ++token
+        val n = refetches
+        val wasKids = kids != null
+        loadingView.visibility = View.VISIBLE
+        msg.visibility = View.GONE
+        Bg.run({
+            // Lần 1: lấy lại như cũ. Lần 2-3: dùng đường dự phòng, đổi client
+            if (!wasKids && n == 1) {
+                try { Yt.stream(url) } catch (t: Throwable) { Kids.fetch(url, 0) }
+            } else Kids.fetch(url, if (wasKids) n else n - 1)
+        }) { res ->
+            if (my != token || isFinishing) return@run
+            res.onSuccess { r ->
+                triedMuxed = false
+                when (r) {
+                    is StreamInfo -> { info = r; kids = null; start(r, posMs, false) }
+                    is Kids.Video -> { kids = r; info = null; startKids(r, posMs, false) }
+                }
+            }.onFailure { t ->
+                loadingView.visibility = View.GONE
+                showMsg(Errors.message(t))
+            }
+        }
     }
 
     private fun showMsg(text: String) {
