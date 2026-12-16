@@ -62,6 +62,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     private var info: StreamInfo? = null
     private var kids: Kids.Video? = null
     private var related: List<VItem> = emptyList()
+    private var queue: List<VItem> = emptyList()   // danh sách dự phòng để chuyển bài khi bài mới không tải được
     // Thẻ "Kênh": video của kênh đang xem
     private var chanUrl = ""
     private var chanName = ""
@@ -134,6 +135,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             override fun onPlaybackStateChanged(state: Int) {
                 loadingView.visibility = if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (state == Player.STATE_READY) {
+                    skips = 0
                     val d = player.duration
                     if (d > 0) { seek.max = (d / 1000).toInt(); tDur.text = fmtTime(d / 1000) }
                 }
@@ -214,6 +216,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     // ---------------- Phát video ----------------
     private fun play(url: String, remember: Boolean) {
         if (remember && curUrl.isNotEmpty()) { savePosition(); back.add(curUrl) }
+        Bg.main.removeCallbacks(skipRunnable)
         curUrl = url
         triedMuxed = false
         refetches = 0
@@ -222,6 +225,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
         msg.visibility = View.GONE
         loadingView.visibility = View.VISIBLE
         if (panelOpen()) closeRelated()
+        if (related.isNotEmpty()) queue = related.filter { it.url != url } else queue = queue.filter { it.url != url }
         relBox.removeAllViews(); chanBox.removeAllViews(); related = emptyList()
         chanUrl = ""; chanName = ""; chanItems = null; chanLoading = false
         vTitle.text = ""; vSub.text = ""
@@ -276,7 +280,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             }.onFailure { second ->
                 loadingView.visibility = View.GONE
                 // Kèm chi tiết lỗi (chữ nhỏ) để dễ tìm nguyên nhân
-                showMsg(Errors.message(first) + "\n\n" + detail("1", first) + "\n" + detail("2", second))
+                unavailable(Errors.message(first) + "\n\n" + detail("1", first) + "\n" + detail("2", second))
             }
         }
     }
@@ -302,7 +306,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             player.playWhenReady = true
         } catch (t: Throwable) {
             loadingView.visibility = View.GONE
-            showMsg(Errors.message(t))
+            unavailable(Errors.message(t))
         }
     }
 
@@ -317,7 +321,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             player.playWhenReady = true
         } catch (t: Throwable) {
             loadingView.visibility = View.GONE
-            showMsg(Errors.message(t))
+            unavailable(Errors.message(t))
         }
     }
 
@@ -340,7 +344,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
                 return
             }
             loadingView.visibility = View.GONE
-            showMsg("Không phát được video này (${e.errorCodeName})")
+            unavailable("Không phát được video này (${e.errorCodeName})")
             return
         }
         val i = info ?: return
@@ -351,7 +355,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
             return
         }
         loadingView.visibility = View.GONE
-        showMsg("Không phát được video này (${e.errorCodeName})")
+        unavailable("Không phát được video này (${e.errorCodeName})")
     }
 
     /** Lấy lại link mới cho video đang xem rồi phát tiếp từ posMs. */
@@ -377,9 +381,23 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
                 }
             }.onFailure { t ->
                 loadingView.visibility = View.GONE
-                showMsg(Errors.message(t))
+                unavailable(Errors.message(t))
             }
         }
+    }
+
+    /** Bài không phát được: báo "không khả dụng" rồi tự chuyển bài tiếp (tối đa 5 bài liền nhau). */
+    private var skips = 0
+    private val skipRunnable = Runnable { playNext(auto = true) }
+
+    private fun unavailable(text: String) {
+        val hasNext = (related + queue).any { it.url != curUrl }
+        if (hasNext && skips < 5) {
+            skips++
+            showMsg("Bài này không khả dụng\nTự chuyển bài tiếp sau 3 giây…\n\n$text")
+            Bg.main.removeCallbacks(skipRunnable)
+            Bg.main.postDelayed(skipRunnable, 3000)
+        } else showMsg(text)
     }
 
     private fun showMsg(text: String) {
@@ -389,7 +407,7 @@ class PlayerActivity : Activity(), PlaybackService.Controller {
     }
 
     private fun playNext(auto: Boolean) {
-        val next = related.firstOrNull { it.url != curUrl }
+        val next = related.firstOrNull { it.url != curUrl } ?: queue.firstOrNull { it.url != curUrl }
         if (next == null) { if (!auto) Toast.makeText(this, "Không có video tiếp theo", Toast.LENGTH_SHORT).show(); return }
         if (auto) Toast.makeText(this, "Phát tiếp: ${next.title}", Toast.LENGTH_SHORT).show()
         play(next.url, remember = true)
